@@ -53,17 +53,16 @@ if ($ts) {
     L ('TS service: ' + (Get-Service Tailscale).Status + ' startup=' + (Get-Service Tailscale).StartType)
   }
   Start-Sleep -Seconds 5
+  # v2: stale tailscale state (expired ephemeral node) reports a cached IP but node is gone.
+  # Always logout + re-auth so the machine actually joins the tailnet with correct hostname.
+  L 'forcing TS re-auth (logout + up)...'
+  & $ts logout 2>$null | Out-Null
+  Start-Sleep -Seconds 3
+  & $ts up --authkey=tskey-auth-kysWXMhN3m11CNTRL-h836cfgfofCCvcsFZjwEgCxsVDYBY44pA --hostname=ctyun-17367564148 2>&1 | ForEach-Object { L ("TS: " + $_) }
+  Start-Sleep -Seconds 8
   $ip = & $ts ip -4 2>$null
-  if ($ip) {
-    L ('TS already logged in, IP: ' + $ip + ' (node preserved, no re-auth)')
-  } else {
-    L 'TS not logged in, explicit authkey login...'
-    & $ts up --authkey=tskey-auth-kysWXMhN3m11CNTRL-h836cfgfofCCvcsFZjwEgCxsVDYBY44pA --hostname=ctyun-17367564148 2>&1 | ForEach-Object { L ("TS: " + $_) }
-    Start-Sleep -Seconds 8
-    $ip = & $ts ip -4 2>$null
-    L ("TS-IP: " + $ip)
-    if ($ip) { L 'LOGIN-SUCCESS' } else { L 'LOGIN-FAILED'; Read-Host 'enter' }
-  }
+  L ("TS-IP: " + $ip)
+  if ($ip) { L 'LOGIN-SUCCESS' } else { L 'LOGIN-FAILED'; Read-Host 'enter' }
 } else {
   L 'TS-EXE-NOT-FOUND after install'
   Read-Host 'enter'
