@@ -1,11 +1,11 @@
 param(
-    [switch]$Check
+    [switch]$Check,
+    [string]$TsHostname = $env:TS_HOSTNAME   # empty = login left to caller (go-<phone>.ps1 does logout+up)
 )
 
 # ================== CONFIG ==================
 $SshUser     = 'sshadmin'          # dedicated local SSH account
 $SshPass     = 'Ctyun@SSH2026'      # change me if you like
-$TsHostname  = 'ctyun-19957448031'        # 逐台更新：ctyun-<手机号前5>（13135735230 / 16607538937 / 18126980057 / 18767553762 / 19331521640 / 13250965273 / 15582823325）
 $AuthKey     = 'tskey-auth-kysWXMhN3m11CNTRL-h836cfgfofCCvcsFZjwEgCxsVDYBY44pA'                    # cloudpc-farm-20261120 reusable, exp 2027-02-18
 # ============================================
 
@@ -156,10 +156,12 @@ if ($tsOk) {
     }
     $tsip = & $TsExe ip -4 2>$null
     if (-not $tsip) {
-        if ($AuthKey) {
-            Log 'logging in with authkey...'
+        if ($AuthKey -and $TsHostname) {
+            Log ('logging in with authkey as ' + $TsHostname + '...')
             & $TsExe up --authkey=$AuthKey --hostname=$TsHostname 2>&1 | Out-Null
             $tsip = & $TsExe ip -4 2>$null
+        } elseif ($AuthKey) {
+            Log 'authkey set but no TsHostname - leaving login to caller script (go-<phone>.ps1 does logout+up)'
         } else {
             Log 'not logged in - starting browser login (log in with your Tailscale account)...'
             $outF = Join-Path $KitDir 'ts-login-out.txt'
@@ -188,7 +190,7 @@ if ($tsOk) {
         }
     }
     if ($tsip) {
-        & $TsExe set --hostname=$TsHostname 2>$null | Out-Null
+        if ($TsHostname) { & $TsExe set --hostname=$TsHostname 2>$null | Out-Null }
         Log ('SUCCESS - Tailscale IPv4: ' + $tsip)
     } else {
         Log 'Tailscale installed but NOT logged in yet; finish browser login, then re-run install.bat'
@@ -231,7 +233,7 @@ if (-not (Test-Path $kaPs1)) {
     else { Log 'keepawake-loop.ps1 not in kit, skip' }
 }
 if (Test-Path $kaPs1) {
-    $kaName = 'keepawake-' + $TsHostname
+    $kaName = 'keepawake-' + $(if ($TsHostname) { $TsHostname } else { $env:COMPUTERNAME })
     $kaExist = schtasks /query /tn $kaName 2>$null
     if (-not $kaExist) {
         schtasks /create /tn $kaName /tr ('powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ' + $kaPs1) /sc onstart /ru system /rl highest /f 2>$null | Out-Null
