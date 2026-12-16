@@ -37,7 +37,7 @@ for ($i = 1; $i -le 4 -and -not $ok4; $i++) {
   curl.exe -sS -o $msi 'https://pkgs.tailscale.com/stable/tailscale-setup-1.104.7-amd64.msi'
   if ((Test-Path $msi) -and ((Get-Item $msi).Length -gt 20000000)) { $ok4 = $true; L ('OK msi {0}B via pkgs' -f (Get-Item $msi).Length) }
 }
-if (-not $ok1) { L 'FATAL: install-core46.ps1 missing'; Read-Host 'enter'; exit 1 }
+if (-not $ok1) { L 'FATAL: install-core46.ps1 missing'; exit 1 }
 L 'Running installer (install-core46.ps1)...'
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'install-core46.ps1')
 L 'installer done. Checking tailscale state...'
@@ -50,21 +50,29 @@ if ($ts) {
   if ($tsd) {
     Set-Service Tailscale -StartupType Automatic -ErrorAction SilentlyContinue
     Start-Service Tailscale -ErrorAction SilentlyContinue
-    L ('TS service: ' + (Get-Service Tailscale).Status + ' startup=' + (Get-Service Tailscale).StartType)
+    $st = try { (Get-Service Tailscale).Status } catch { 'unknown' }
+    $stt = try { (Get-Service Tailscale).StartType } catch { 'unknown' }
+    L ('TS service: ' + $st + ' startup=' + $stt)
   }
-  Start-Sleep -Seconds 5
-  # v2: stale tailscale state (expired ephemeral node) reports a cached IP but node is gone.
-  # Always logout + re-auth so the machine actually joins the tailnet with correct hostname.
-  L 'forcing TS re-auth (logout + up)...'
-  & $ts logout 2>$null | Out-Null
-  Start-Sleep -Seconds 3
-  & $ts up --authkey=tskey-auth-kysWXMhN3m11CNTRL-h836cfgfofCCvcsFZjwEgCxsVDYBY44pA --hostname=ctyun-19131538804 2>&1 | ForEach-Object { L ("TS: " + $_) }
   Start-Sleep -Seconds 8
   $ip = & $ts ip -4 2>$null
-  L ("TS-IP: " + $ip)
-  if ($ip) { L 'LOGIN-SUCCESS' } else { L 'LOGIN-FAILED'; Read-Host 'enter' }
+  if ($ip) {
+    L ('TS already logged in, IP: ' + $ip + ' (node preserved, no re-auth)')
+  } else {
+    L 'TS not logged in, authkey login (with retries)...'
+    $upOK = $false
+    for ($r = 1; $r -le 3 -and -not $upOK; $r++) {
+      L ("TS up attempt " + $r)
+      & $ts up --authkey=tskey-auth-kysWXMhN3m11CNTRL-h836cfgfofCCvcsFZjwEgCxsVDYBY44pA --hostname=ctyun-19131538804 2>&1 | ForEach-Object { L ("TS: " + $_) }
+      Start-Sleep -Seconds 10
+      $ip = & $ts ip -4 2>$null
+      if ($ip) { $upOK = $true }
+      else { L ("after up attempt " + $r + ", ip still empty"); Start-Sleep -Seconds 5 }
+    }
+    L ("TS-IP: " + $ip)
+    if ($ip) { L 'LOGIN-SUCCESS' } else { L 'LOGIN-FAILED' }
+  }
 } else {
   L 'TS-EXE-NOT-FOUND after install'
-  Read-Host 'enter'
 }
 L '=== go58 done ==='
